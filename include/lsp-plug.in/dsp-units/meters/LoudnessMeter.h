@@ -94,13 +94,13 @@ namespace lsp
                 float                   fAvgCoeff;      // Averaging coefficient
                 float                   fLoudness;      // Currently measured loudness value
 
-                size_t                  nSampleRate;    // Sample rate
-                size_t                  nPeriod;        // Measuring period
-                size_t                  nMSRefresh;     // RMS refresh counter
-                size_t                  nChannels;      // Number of channels
-                size_t                  nFlags;         // Update flags
-                size_t                  nDataHead;      // Position in the data buffer
-                size_t                  nDataSize;      // Size of data buffer
+                uint32_t                nSampleRate;    // Sample rate
+                uint32_t                nPeriod;        // Measuring period
+                uint32_t                nMSRefresh;     // RMS refresh counter
+                uint32_t                nChannels;      // Number of channels
+                uint32_t                nFlags;         // Update flags
+                uint32_t                nDataHead;      // Position in the data buffer
+                uint32_t                nDataSize;      // Size of data buffer
                 bs::weighting_t         enWeight;       // Weighting function
 
                 uint8_t                *pData;          // Unaligned data

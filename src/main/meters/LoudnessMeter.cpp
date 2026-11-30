@@ -70,7 +70,7 @@ namespace lsp
             {
                 for (size_t i=0; i<nChannels; ++i)
                 {
-                    channel_t *c        = &vChannels[i];
+                    channel_t * const c     = &vChannels[i];
                     c->sFilter.destroy();
                     c->sBank.destroy();
                 }
@@ -93,9 +93,9 @@ namespace lsp
             destroy();
 
             // Allocate data
-            size_t szof_channels    = align_size(channels * sizeof(channel_t), DEFAULT_ALIGN);
-            size_t szof_buffer      = align_size(sizeof(float) * BUFFER_SIZE, DEFAULT_ALIGN);
-            size_t to_alloc =
+            const size_t szof_channels  = align_size(channels * sizeof(channel_t), DEFAULT_ALIGN);
+            const size_t szof_buffer    = align_size(sizeof(float) * BUFFER_SIZE, DEFAULT_ALIGN);
+            const size_t to_alloc       =
                 szof_channels +
                 szof_buffer +
                 channels * szof_buffer;
@@ -316,7 +316,7 @@ namespace lsp
 
             // Update settings
             nSampleRate             = sample_rate;
-            nDataSize               = len_period;
+            nDataSize               = uint32_t(len_period);
             nDataHead               = 0;
             nFlags                  = F_UPD_ALL;
 
@@ -338,7 +338,7 @@ namespace lsp
 
             if (nFlags & F_UPD_TIME)
             {
-                nPeriod     = lsp_max(dspu::millis_to_samples(nSampleRate, fPeriod), 1u);
+                nPeriod     = uint32_t(lsp_max(dspu::millis_to_samples(nSampleRate, fPeriod), 1.0f));
                 fAvgCoeff   = 1.0f / float(nPeriod);
                 nMSRefresh  = 0;
             }
