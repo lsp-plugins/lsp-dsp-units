@@ -158,6 +158,11 @@ namespace lsp
                 nFlags                 |= FF_CLEAR;
         }
 
+        void Filter::update(const filter_params_t *params)
+        {
+            update(nSampleRate, params);
+        }
+
         void Filter::limit(size_t sr, filter_params_t *fp)
         {
             float max_freq  = 0.49f * nSampleRate;

@@ -1,6 +1,6 @@
 /*
- * Copyright (C) 2025 Linux Studio Plugins Project <https://lsp-plug.in/>
- *           (C) 2025 Vladimir Sadovnikov <sadko4u@gmail.com>
+ * Copyright (C) 2026 Linux Studio Plugins Project <https://lsp-plug.in/>
+ *           (C) 2026 Vladimir Sadovnikov <sadko4u@gmail.com>
  *
  * This file is part of lsp-dsp-units
  * Created on: 28 июня 2016 г.
@@ -113,6 +113,11 @@ namespace lsp
                  * @param params filter parameters
                  */
                 void                update(size_t sr, const filter_params_t *params);
+
+                /** Update filter parameters
+                 * @param params filter parameters
+                 */
+                void                update(const filter_params_t *params);
 
                 /**
                  * Update passed filter parameters structure to match the filter restrictions
