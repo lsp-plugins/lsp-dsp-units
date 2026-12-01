@@ -73,6 +73,7 @@ namespace lsp
                     const float        *vIn;            // The input buffer
                     float              *vOut;           // Output gain buffer
                     float              *vData;          // Ring Buffer, contains weighed samples for measuring mean square
+                    float              *vChunks;        // Pre-computed square sums of vData split by chunks
                     float              *vMS;            // Temporary buffer for measured mean square
 
                     float               fMS;            // Current Mean square value
@@ -109,6 +110,7 @@ namespace lsp
             protected:
                 void                    refresh_rms();
                 size_t                  process_channels(float *out, size_t offset, size_t samples);
+                static float            sum_chunks(float *chunks, const float *data, size_t first, size_t last);
 
             public:
                 explicit LoudnessMeter();

@@ -30,6 +30,10 @@ namespace lsp
     namespace dspu
     {
         static constexpr size_t BUFFER_SIZE     = 0x400;
+        static constexpr size_t CHUNK_BITS      = 9;
+        static constexpr size_t CHUNK_SIZE      = 1 << CHUNK_BITS;
+        static constexpr size_t CHUNK_MASK      = CHUNK_SIZE - 1;
+        static constexpr size_t MIN_MSQR_RATE   = 0x4000;
 
         LoudnessMeter::LoudnessMeter()
         {
@@ -124,6 +128,7 @@ namespace lsp
                 c->vIn                  = NULL;
                 c->vOut                 = NULL;
                 c->vData                = NULL;
+                c->vChunks              = NULL;
                 c->vMS                  = advance_ptr_bytes<float>(ptr, szof_buffer);
 
                 c->fMS                  = 0.0f;
@@ -250,6 +255,7 @@ namespace lsp
             if (active)
             {
                 dsp::fill_zero(c->vData, nDataSize);
+                dsp::fill(c->vChunks, -1.0f, nDataSize >> CHUNK_BITS);
                 c->fMS             = 0.0f;
             }
 
@@ -286,6 +292,7 @@ namespace lsp
                 if (c->nFlags & C_ENABLED)
                 {
                     dsp::fill_zero(c->vData, nDataSize);
+                    dsp::fill(c->vChunks, -1.0f, nDataSize >> CHUNK_BITS);
                     c->fMS                  = 0.0f;
                 }
             }
@@ -297,11 +304,13 @@ namespace lsp
                 return STATUS_OK;
 
             // Reallocate ring buffers for RMS estimation and lookahead
-            size_t len_period       = round_pow2(fixed_int(size_t(dspu::millis_to_samples(sample_rate, fMaxPeriod)) + BUFFER_SIZE));
-            size_t szof_period      = align_size(len_period * sizeof(float), DEFAULT_ALIGN);
+            const size_t period_samples = lsp_max(size_t(dspu::millis_to_samples(sample_rate, fMaxPeriod)) + BUFFER_SIZE, CHUNK_SIZE);
+            const size_t len_period     = round_pow2(fixed_int(period_samples));
+            const size_t szof_period    = align_size(len_period * sizeof(float), DEFAULT_ALIGN);
+            const size_t szof_chunks    = align_size(szof_period >> CHUNK_BITS, DEFAULT_ALIGN);
 
             size_t to_alloc         =
-                nChannels * szof_period;
+                nChannels * (szof_period + szof_chunks);
 
             uint8_t *buf            = realloc_aligned<uint8_t>(pVarData, to_alloc, DEFAULT_ALIGN);
             if (buf == NULL)
@@ -312,6 +321,7 @@ namespace lsp
             {
                 channel_t * const c     = &vChannels[i];
                 c->vData                = advance_ptr_bytes<float>(buf, szof_period);
+                c->vChunks              = advance_ptr_bytes<float>(buf, szof_chunks);
             }
 
             // Update settings
@@ -338,9 +348,24 @@ namespace lsp
 
             if (nFlags & F_UPD_TIME)
             {
-                nPeriod     = uint32_t(lsp_max(dspu::millis_to_samples(nSampleRate, fPeriod), 1.0f));
-                fAvgCoeff   = 1.0f / float(nPeriod);
-                nMSRefresh  = 0;
+                const size_t old_period     = nPeriod;
+                nPeriod                     = uint32_t(lsp_max(dspu::millis_to_samples(nSampleRate, fPeriod), 1.0f));
+                fAvgCoeff                   = 1.0f / float(nPeriod);
+                nMSRefresh                  = 0;
+
+                // Reset current chunk if caching mode has changed
+                if ((old_period >= MIN_MSQR_RATE) != (nPeriod >= MIN_MSQR_RATE))
+                {
+                    for (size_t i=0; i<nChannels; ++i)
+                    {
+                        channel_t * const c     = &vChannels[i];
+                        if (!(c->nFlags & C_ENABLED))
+                            continue;
+
+                        if (c->vChunks != NULL)
+                            c->vChunks[nDataHead >> CHUNK_BITS] = -1.0f;
+                    }
+                }
             }
 
             if (nFlags & F_UPD_FILTERS)
@@ -381,41 +406,99 @@ namespace lsp
             nFlags      = 0;
         }
 
+        float LoudnessMeter::sum_chunks(float *chunks, const float *data, size_t first, size_t last)
+        {
+            float ms        = 0.0f;
+            for (size_t i=first; i < last; ++i)
+            {
+                float cv        = chunks[i];
+                if (cv < 0.0f)
+                {
+                    cv              = dsp::h_sqr_sum(&data[i << CHUNK_BITS], CHUNK_SIZE);
+                    chunks[i]       = cv;
+                }
+                ms             += cv;
+            }
+
+            return ms;
+        }
+
         void LoudnessMeter::refresh_rms()
         {
             if (nMSRefresh > 0)
                 return;
 
-            const size_t tail       = (nDataHead + nDataSize - nPeriod) & (nDataSize - 1);
-            if (tail < nDataHead)
+            const size_t period     = nPeriod;
+            const size_t head       = nDataHead;
+            const size_t tail       = (head + nDataSize - period) & (nDataSize - 1);
+
+            if (period >= MIN_MSQR_RATE)
             {
+                const size_t csize      = nDataSize >> CHUNK_BITS;
+                const size_t chead      = head >> CHUNK_BITS;
+                const size_t ctail      = (tail + CHUNK_MASK) >> CHUNK_BITS;
+
+                // Solid buffers
                 for (size_t i=0; i<nChannels; ++i)
                 {
                     channel_t * const c     = &vChannels[i];
-                    if (c->nFlags & C_ENABLED)
-                        c->fMS         = dsp::h_sqr_sum(&c->vData[tail], nDataHead - tail);
+                    if (!(c->nFlags & C_ENABLED))
+                        continue;
+
+                    float * const chunks    = c->vChunks;
+                    float * const data      = c->vData;
+
+                    // Compute sum for partial tail chunk
+                    float ms                = dsp::h_sqr_sum(&data[tail], (ctail << CHUNK_BITS) - tail);
+                    ms                     += dsp::h_sqr_sum(&data[chead << CHUNK_BITS], head - (chead << CHUNK_BITS));
+
+                    // For wrapped buffers we need to split summing operation into two
+                    if (tail >= head)
+                    {
+                        ms                     += sum_chunks(chunks, data, ctail, csize);
+                        ms                     += sum_chunks(chunks, data, 0, chead);
+                    }
+                    else
+                        ms                     += sum_chunks(chunks, data, ctail, chead);
+
+                    c->fMS          = ms;
                 }
             }
             else
             {
-                for (size_t i=0; i<nChannels; ++i)
+                if (tail < head)
                 {
-                    channel_t * const c     = &vChannels[i];
-                    if (c->nFlags & C_ENABLED)
-                        c->fMS         =
-                            dsp::h_sqr_sum(c->vData, nDataHead) +
-                            dsp::h_sqr_sum(&c->vData[tail], nDataSize - tail);
+                    // Solid buffers
+                    for (size_t i=0; i<nChannels; ++i)
+                    {
+                        channel_t * const c     = &vChannels[i];
+                        if (c->nFlags & C_ENABLED)
+                            c->fMS         = dsp::h_sqr_sum(&c->vData[tail], head - tail);
+                    }
+                }
+                else
+                {
+                    // Wrapped buffers
+                    for (size_t i=0; i<nChannels; ++i)
+                    {
+                        channel_t * const c     = &vChannels[i];
+                        if (c->nFlags & C_ENABLED)
+                            c->fMS         =
+                                dsp::h_sqr_sum(c->vData, head) +
+                                dsp::h_sqr_sum(&c->vData[tail], nDataSize - tail);
+                    }
                 }
             }
 
             // Reset the counter
-            nMSRefresh          = lsp_max(BUFFER_SIZE << 4, nPeriod >> 2);
+            nMSRefresh          = lsp_max(MIN_MSQR_RATE, period >> 2);
         }
 
         size_t LoudnessMeter::process_channels(float * out, size_t offset, size_t samples)
         {
             const size_t dsize  = nDataSize;
             const size_t mask   = dsize - 1;
+            const size_t period = nPeriod;
             size_t mixed        = 0;        // Number of loudness channels mixed together
 
             // Pre-process each channel individually
@@ -430,12 +513,14 @@ namespace lsp
                 // Apply the weighting filter and compute the Mean Square value
                 float * const data  = c->vData;
                 float * const vms   = c->vMS;
+                float * const chunks= c->vChunks;
                 size_t head         = nDataHead;
-                size_t tail         = (head + dsize - nPeriod) & mask;
+                size_t tail         = (head + dsize - period) & mask;
 
                 for (size_t j=0; j<samples; )
                 {
-                    const size_t to_do  = lsp_min(dsize - head, dsize - tail, samples-j);
+                    const size_t avail      = CHUNK_SIZE - (head & CHUNK_MASK);
+                    const size_t to_do      = lsp_min(avail, dsize - tail, samples - j);
 
                     // Apply weighting filter
                     c->sFilter.process(&data[head], &c->vIn[offset + j], to_do);
@@ -444,6 +529,27 @@ namespace lsp
                     c->fMS = dsp::moving_mean_sqr(
                         &vms[j], &data[tail], &data[head],
                         c->fMS, fAvgCoeff, to_do);
+
+                    // Cache mean square value in chunk or reset chunk to invalid value if period is too small
+                    const size_t chunk_id           =  head >> CHUNK_BITS;
+                    if (period >= MIN_MSQR_RATE)
+                    {
+                        if (chunks[chunk_id] < 0.0f)
+                        {
+                            const size_t chead          = chunk_id << CHUNK_BITS;
+                            chunks[chunk_id]            = dsp::h_sqr_sum(&data[chead], to_do + head - chead);
+                        }
+                        else
+                        {
+                            const float ms              = dsp::h_sqr_sum(&data[head], to_do);
+                            if (avail == CHUNK_SIZE)
+                                chunks[chunk_id]            = ms;
+                            else
+                                chunks[chunk_id]           += ms;
+                        }
+                    }
+                    else
+                        chunks[chunk_id]            = -1.0f;
 
                     // Update pointers
                     head                = (head + to_do) & mask;
@@ -594,6 +700,7 @@ namespace lsp
                         v->write("vIn", c->vIn);
                         v->write("vOut", c->vOut);
                         v->write("vData", c->vData);
+                        v->write("vChunks", c->vChunks);
                         v->write("vMS", c->vMS);
 
                         v->write("fMS", c->fMS);

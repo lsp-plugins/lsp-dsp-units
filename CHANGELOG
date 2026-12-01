@@ -3,7 +3,6 @@
 *******************************************************************************
 
 === 1.0.40 ===
-* Updated build scripts.
 * Small optimization of dynamic processing units to avoid extra memory copies.
 * Slight optimizations of the LoudnessMeter tool.
 * Optimized LoudnessMeter by using dsp::moving_mean_sqr function.
@@ -13,6 +12,9 @@
   copies for that plugins that just need the raw frequency band output.
 * Small optimizations of the spectral splitter module to avoid extra memory
   copies.
+* Significantrly mproved CPU consumption by the dspu::LoudnessMeter module for
+  long time periods.
+* Updated build scripts.
 
 === 1.0.39 ===
 * Added support of envelope generation for frequencies related to FFT transform.
