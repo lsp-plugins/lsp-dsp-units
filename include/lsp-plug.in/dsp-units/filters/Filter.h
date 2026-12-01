@@ -55,14 +55,16 @@ namespace lsp
 
             protected:
                 FilterBank         *pBank;          // External bank of filters
-                filter_params_t     sParams;        // Filter parameters
-                size_t              nSampleRate;    // Sample rate
-                filter_mode_t       nMode;          // Filter mode
-                size_t              nItems;         // Number of cascades
                 dsp::f_cascade_t   *vItems;         // Filter cascades
+
+                filter_params_t     sParams;        // Filter parameters
+                filter_mode_t       nMode;          // Filter mode
+                uint32_t            nSampleRate;    // Sample rate
+                uint32_t            nItems;         // Number of cascades
+                uint32_t            nFlags;         // Filter flags
+                uint32_t            nLatency;       // Filter latency
+
                 uint8_t            *vData;          // Allocated data
-                size_t              nFlags;         // Filter flags
-                size_t              nLatency;       // Filter latency
 
             protected:
                 void                apo_complex_transfer_calc_ri(float *re, float *im, const float *f, size_t count);

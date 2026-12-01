@@ -14,6 +14,7 @@
   copies.
 * Significantrly mproved CPU consumption by the dspu::LoudnessMeter module for
   long time periods.
+* Added filer memory cleanup on sample rate change.
 * Updated build scripts.
 
 === 1.0.39 ===

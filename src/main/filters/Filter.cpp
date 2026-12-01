@@ -49,6 +49,8 @@ namespace lsp
         void Filter::construct()
         {
             pBank               = NULL;
+            vItems              = NULL;
+
             sParams.nType       = FLT_NONE;
             sParams.fFreq       = 0;
             sParams.fFreq2      = 0;
@@ -56,14 +58,14 @@ namespace lsp
             sParams.nSlope      = 0;
             sParams.fQuality    = 0.0f;
 
-            nSampleRate         = 0;
             nMode               = FM_BYPASS;
+            nSampleRate         = 0;
             nLatency            = 0;
             nItems              = 0;
 
-            vItems              = NULL;
-            vData               = NULL;
             nFlags              = FF_REBUILD | FF_CLEAR;
+
+            vData               = NULL;
         }
 
         bool Filter::init(FilterBank *fb)
@@ -141,20 +143,21 @@ namespace lsp
         void Filter::update(size_t sr, const filter_params_t *params)
         {
             // Init direct filter chain
-            filter_params_t *fp     = &sParams;
+            filter_params_t * const fp  = &sParams;
             size_t type             = fp->nType;
             size_t slope            = fp->nSlope;
 
             // Reset parameters
-            nSampleRate             = sr;
+            const uint32_t old_sr   = nSampleRate;
             nMode                   = FM_BYPASS;
+            nSampleRate             = sr;
             nLatency                = 0;
 
             // Copy and limit parameters
             *fp                     = *params;
             limit(sr, fp);
             nFlags                 |= FF_REBUILD;
-            if ((type != fp->nType) || (slope != fp->nSlope))
+            if ((type != fp->nType) || (slope != fp->nSlope) || (old_sr != sr))
                 nFlags                 |= FF_CLEAR;
         }
 
