@@ -1,6 +1,6 @@
 /*
- * Copyright (C) 2023 Linux Studio Plugins Project <https://lsp-plug.in/>
- *           (C) 2023 Vladimir Sadovnikov <sadko4u@gmail.com>
+ * Copyright (C) 2026 Linux Studio Plugins Project <https://lsp-plug.in/>
+ *           (C) 2026 Vladimir Sadovnikov <sadko4u@gmail.com>
  *
  * This file is part of lsp-dsp-units
  * Created on: 19 сент. 2023 г.
@@ -169,7 +169,7 @@ namespace lsp
             calc_compressor(sShortComp, 1.0f / fDeviation, fDeviation, 1.0f);
             calc_compressor(sOutComp, q_deviation, fDeviation * q_deviation, fDeviation);
 
-            nFlags             &= ~size_t(F_UPDATE);
+            nFlags             &= ~uint32_t(F_UPDATE);
         }
 
         void AutoGain::enable_quick_amplifier(bool enable)
@@ -194,23 +194,18 @@ namespace lsp
             c.a         = (1.0f - 2.0*dy*dx1)*dx2;
         }
 
-        float AutoGain::eval_curve(const compressor_t &c, float x)
+        float AutoGain::eval_gain(const compressor_t & c, float x)
         {
             if (x >= c.x2)
-                return c.t;
+                return c.t / x;
             if (x <= c.x1)
-                return x;
+                return 1.0f;
 
             float v    = x - c.x1;
-            return ((c.a*v + c.b)*v + c.c*v) + c.d;
+            return (((c.a*v + c.b)*v + c.c*v) + c.d)/x;
         }
 
-        float AutoGain::eval_gain(const compressor_t &c, float x)
-        {
-            return eval_curve(c, x)/x;
-        }
-
-        float AutoGain::apply_gain_limiting(float gain)
+        inline float AutoGain::apply_gain_limiting(float gain)
         {
             if (nFlags & F_MAX_GAIN)
                 fOutGain    = (gain >= fMaxGain) ? fMaxGain / gain : 1.0f;
@@ -220,44 +215,49 @@ namespace lsp
             return gain * fOutGain;
         }
 
-        float AutoGain::process_sample(float sl, float ss, float le)
+        float AutoGain::process(float sl, float ss, float le)
         {
+            // Update settings if needed
+            update();
+
             // Do not perform any gain adjustment if we are in silence
+            float gain  = fCurrGain;
             if (ss <= fSilence)
-                return apply_gain_limiting(fCurrGain);
+                return apply_gain_limiting(gain);
 
             // STAGE 1: perform gain adjustment
-            float nl    = sl * fCurrGain;
-            float ns    = ss * fCurrGain;
+            const float inv_le  = 1.0f / le;
+            const float nl      = sl * gain;
+            const float ns      = ss * gain;
 
             // Reset surge flag if possible
-            size_t srg  = nFlags & (F_SURGE_UP | F_SURGE_DOWN);
+            uint32_t flags  = nFlags;
+            uint32_t srg    = flags & (F_SURGE_UP | F_SURGE_DOWN);
+            const float deviation   = fDeviation;
             if (srg == F_SURGE_UP)
             {
-                if (ns <= le * fDeviation)
-                    nFlags     &= ~size_t(F_SURGE_UP);
+                if (ns <= le * deviation)
+                    flags      &= ~uint32_t(F_SURGE_UP);
             }
-            else if ((nFlags & F_QUICK_AMP) && (srg == F_SURGE_DOWN))
+            else if ((flags & F_QUICK_AMP) && (srg == F_SURGE_DOWN))
             {
-                if (ns * fDeviation > le)
-                    nFlags     &= ~size_t(F_SURGE_DOWN);
+                if (ns * deviation > le)
+                    flags      &= ~uint32_t(F_SURGE_DOWN);
             }
             else
-                nFlags     &= ~size_t(F_SURGE_UP | F_SURGE_DOWN);
+                flags      &= ~uint32_t(F_SURGE_UP | F_SURGE_DOWN);
 
             // Compute the short gain reduction, trigger surge if it grows rapidly
-            float red   = eval_gain(sShortComp, ns/le);
-            if (red * fDeviation < 1.0f)
-                nFlags     |= F_SURGE_UP;
-            else if ((nFlags & F_QUICK_AMP) && (ns * fDeviation <= le))
-                nFlags     |= F_SURGE_DOWN;
+            float red   = eval_gain(sShortComp, ns * inv_le);
+            if (red * deviation < 1.0f)
+                flags      |= F_SURGE_UP;
+            else if ((flags & F_QUICK_AMP) && (ns * deviation <= le))
+                flags      |= F_SURGE_DOWN;
 
             // Compute the final gain
-            float gain  = fCurrGain;
-
-            if (nFlags & F_SURGE_UP)
+            if (flags & F_SURGE_UP)
                 gain       *= sShort.fKFall;
-            else if (nFlags & F_SURGE_DOWN)
+            else if (flags & F_SURGE_DOWN)
                 gain       *= sShort.fKGrow;
             else
             {
@@ -268,11 +268,12 @@ namespace lsp
             }
 
             // STAGE 2: perform gain clipping as protection from surges and pops
-            red         = eval_gain(sOutComp, (ss * gain) / le);
+            red         = eval_gain(sOutComp, (ss * gain) * inv_le);
             gain       *= red;
 
             fCurrGain   = gain;
-            return apply_gain_limiting(fCurrGain);
+            nFlags      = flags;
+            return apply_gain_limiting(gain);
         }
 
         void AutoGain::process(float *vca, const float *llong, const float *lshort, const float *lexp, size_t count)
@@ -282,17 +283,142 @@ namespace lsp
 
             // Process the samples
             for (size_t i=0; i<count; ++i)
-                vca[i]  = process_sample(llong[i], lshort[i], lexp[i]);
+            {
+                const float sl      = llong[i];
+                const float ss      = lshort[i];
+                const float le      = lexp[i];
+
+                // Do not perform any gain adjustment if we are in silence
+                float gain  = fCurrGain;
+                if (ss <= fSilence)
+                {
+                    vca[i]              = apply_gain_limiting(gain);
+                    continue;
+                }
+
+                // STAGE 1: perform gain adjustment
+                const float inv_le  = 1.0f / le;
+                const float nl      = sl * gain;
+                const float ns      = ss * gain;
+
+                // Reset surge flag if possible
+                uint32_t flags  = nFlags;
+                uint32_t srg    = flags & (F_SURGE_UP | F_SURGE_DOWN);
+                const float deviation   = fDeviation;
+                if (srg == F_SURGE_UP)
+                {
+                    if (ns <= le * deviation)
+                        flags      &= ~uint32_t(F_SURGE_UP);
+                }
+                else if ((flags & F_QUICK_AMP) && (srg == F_SURGE_DOWN))
+                {
+                    if (ns * deviation > le)
+                        flags      &= ~uint32_t(F_SURGE_DOWN);
+                }
+                else
+                    flags      &= ~uint32_t(F_SURGE_UP | F_SURGE_DOWN);
+
+                // Compute the short gain reduction, trigger surge if it grows rapidly
+                float red   = eval_gain(sShortComp, ns * inv_le);
+                if (red * deviation < 1.0f)
+                    flags      |= F_SURGE_UP;
+                else if ((flags & F_QUICK_AMP) && (ns * deviation <= le))
+                    flags      |= F_SURGE_DOWN;
+
+                // Compute the final gain
+                if (flags & F_SURGE_UP)
+                    gain       *= sShort.fKFall;
+                else if (flags & F_SURGE_DOWN)
+                    gain       *= sShort.fKGrow;
+                else
+                {
+                    if (nl > le)
+                        gain       *= sLong.fKFall;
+                    else if (nl < le)
+                        gain       *= sLong.fKGrow;
+                }
+
+                // STAGE 2: perform gain clipping as protection from surges and pops
+                red         = eval_gain(sOutComp, (ss * gain) * inv_le);
+                gain       *= red;
+
+                fCurrGain   = gain;
+                nFlags      = flags;
+
+                vca[i]  = apply_gain_limiting(gain);
+            }
         }
 
-        void AutoGain::process(float *vca, const float *llong, const float *lshort, float lexp, size_t count)
+        void AutoGain::process(float *vca, const float *llong, const float *lshort, float le, size_t count)
         {
             // Update settings if needed
             update();
 
             // Process the samples
+            const float inv_le = 1.0f / le;
             for (size_t i=0; i<count; ++i)
-                vca[i]  = process_sample(llong[i], lshort[i], lexp);
+            {
+                const float sl      = llong[i];
+                const float ss      = lshort[i];
+
+                // Do not perform any gain adjustment if we are in silence
+                float gain  = fCurrGain;
+                if (ss <= fSilence)
+                {
+                    vca[i]              = apply_gain_limiting(gain);
+                    continue;
+                }
+
+                // STAGE 1: perform gain adjustment
+                const float nl      = sl * gain;
+                const float ns      = ss * gain;
+
+                // Reset surge flag if possible
+                uint32_t flags  = nFlags;
+                uint32_t srg    = flags & (F_SURGE_UP | F_SURGE_DOWN);
+                const float deviation   = fDeviation;
+                if (srg == F_SURGE_UP)
+                {
+                    if (ns <= le * deviation)
+                        flags      &= ~uint32_t(F_SURGE_UP);
+                }
+                else if ((flags & F_QUICK_AMP) && (srg == F_SURGE_DOWN))
+                {
+                    if (ns * deviation > le)
+                        flags      &= ~uint32_t(F_SURGE_DOWN);
+                }
+                else
+                    flags      &= ~uint32_t(F_SURGE_UP | F_SURGE_DOWN);
+
+                // Compute the short gain reduction, trigger surge if it grows rapidly
+                float red   = eval_gain(sShortComp, ns * inv_le);
+                if (red * deviation < 1.0f)
+                    flags      |= F_SURGE_UP;
+                else if ((flags & F_QUICK_AMP) && (ns * deviation <= le))
+                    flags      |= F_SURGE_DOWN;
+
+                // Compute the final gain
+                if (flags & F_SURGE_UP)
+                    gain       *= sShort.fKFall;
+                else if (flags & F_SURGE_DOWN)
+                    gain       *= sShort.fKGrow;
+                else
+                {
+                    if (nl > le)
+                        gain       *= sLong.fKFall;
+                    else if (nl < le)
+                        gain       *= sLong.fKGrow;
+                }
+
+                // STAGE 2: perform gain clipping as protection from surges and pops
+                red         = eval_gain(sOutComp, (ss * gain) * inv_le);
+                gain       *= red;
+
+                fCurrGain   = gain;
+                nFlags      = flags;
+
+                vca[i]  = apply_gain_limiting(gain);
+            }
         }
 
         void AutoGain::dump(const char *id, const timing_t *t, IStateDumper *v)
