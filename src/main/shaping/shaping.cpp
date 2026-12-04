@@ -34,10 +34,14 @@ namespace lsp
         namespace shaping
         {
 
+            // Minimum allowed value as an argument to a logarithm function
+            constexpr float min_log_arg         = 1e-6f;
+            // MAximum allowed magnitude for an argument to an exponential function
+            constexpr float max_exp_mag         = 88.0f;
             // The maximum 7 bit value. Useful for after-encoding scaling.
-            constexpr float seven_bit_max = 127.0f;
+            constexpr float seven_bit_max       = 127.0f;
             // Reciprocal of the maximum 7 bit value. Useful for after-encoding scaling.
-            constexpr float seven_bit_max_recp = 1.0f / seven_bit_max;
+            constexpr float seven_bit_max_recp  = 1.0f / seven_bit_max;
 
             LSP_DSP_UNITS_PUBLIC
             float sinusoidal(shaping_t *params, float value)
@@ -118,12 +122,33 @@ namespace lsp
                 if (value <= -1.0f)
                     return -1.0f;
 
+                float log_arg;
+                float exp_arg;
+
                 // We compute (1 - value)^shape by converting to base e so we can use the quick functions.
                 if (value > 0.0f)
-                    return 1.0f - quick_expf(params->power.shape * quick_logf(1.0f - value));
+                {
+                    log_arg = 1.0f - value;
+                    if (log_arg <= min_log_arg)
+                        return 1.0f;
+
+                    exp_arg = params->power.shape * quick_logf(log_arg);
+                    if (exp_arg <= -max_exp_mag)
+                        return 1.0f;
+
+                    return 1.0f - quick_expf(exp_arg);
+                }
 
                 // We compute (1 + value)^shape by converting to base e so we can use the quick functions.
-                return -1.0f + quick_expf(params->power.shape * quick_logf(1.0f + value));
+                log_arg = 1.0f + value;
+                if (log_arg <= min_log_arg)
+                    return -1.0f;
+
+                exp_arg = params->power.shape * quick_logf(log_arg);
+                if (exp_arg <= -max_exp_mag)
+                    return -1.0f;
+
+                return -1.0f + quick_expf(exp_arg);
             }
 
             LSP_DSP_UNITS_PUBLIC
