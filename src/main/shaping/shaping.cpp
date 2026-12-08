@@ -37,7 +37,7 @@ namespace lsp
             // Minimum allowed value as an argument to a logarithm function
             constexpr float min_log_arg         = 1e-6f;
             // MAximum allowed magnitude for an argument to an exponential function
-            constexpr float max_exp_mag         = 88.0f;
+            constexpr float max_exp_arg_abs     = 88.0f;
             // The maximum 7 bit value. Useful for after-encoding scaling.
             constexpr float seven_bit_max       = 127.0f;
             // Reciprocal of the maximum 7 bit value. Useful for after-encoding scaling.
@@ -104,21 +104,22 @@ namespace lsp
                     return -1.0f;
 
                 // We must compute shape^value. We can use the fast functions to change the base into e.
-                // log_shape serves this purpose.
-                const float exp_arg_abs = params->exponential.log_shape * value;
+                // log_shape serves this purpose. log_shape is also always positive because shape is > 1.
+                const float exp_arg = params->exponential.log_shape * value;
 
-                if (value > 0.0f)
+                if (exp_arg > 0.0f)
                 {
-                    if (exp_arg_abs >= max_exp_mag)
+                    if (exp_arg >= max_exp_arg_abs)
                         return 1.0f;
 
-                    return params->exponential.scale * (1.0f - quick_expf(-exp_arg_abs));
+                    return params->exponential.scale * (1.0f - quick_expf(-exp_arg));
                 }
 
-                if (exp_arg_abs >= max_exp_mag)
+                // If we get here it means exp_arg <= 0.
+                if (exp_arg <= -max_exp_arg_abs)
                     return -1.0f;
 
-                return params->exponential.scale * (-1.0f + quick_expf(exp_arg_abs));
+                return params->exponential.scale * (-1.0f + quick_expf(exp_arg));
             }
 
             LSP_DSP_UNITS_PUBLIC
@@ -141,7 +142,7 @@ namespace lsp
                         return 1.0f;
 
                     exp_arg = params->power.shape * quick_logf(log_arg);
-                    if (exp_arg <= -max_exp_mag)
+                    if (exp_arg <= -max_exp_arg_abs)
                         return 1.0f;
 
                     return 1.0f - quick_expf(exp_arg);
@@ -153,7 +154,7 @@ namespace lsp
                     return -1.0f;
 
                 exp_arg = params->power.shape * quick_logf(log_arg);
-                if (exp_arg <= -max_exp_mag)
+                if (exp_arg <= -max_exp_arg_abs)
                     return -1.0f;
 
                 return -1.0f + quick_expf(exp_arg);
@@ -206,10 +207,8 @@ namespace lsp
                 {
                     float exp_arg = params->asymmetric_softclip.pos_scale * quick_logf(value);
 
-                    if (exp_arg >= max_exp_mag)
-                        return params->asymmetric_softclip.high_limit;
-
-                    if (exp_arg <= -max_exp_mag)
+                    // pos_scale is > 0, value is in (0, 1), so exp_arg is <=0
+                    if (exp_arg <= -max_exp_arg_abs)
                         return value;
 
                     return value - quick_expf(exp_arg) / params->asymmetric_softclip.pos_scale;
@@ -219,10 +218,8 @@ namespace lsp
                 // At this point we are sure value < 0, so -value > 0.
                 float exp_arg = params->asymmetric_softclip.neg_scale * quick_logf(-value);
 
-                if (exp_arg >= max_exp_mag)
-                    return -params->asymmetric_softclip.low_limit;
-
-                if (exp_arg <= -max_exp_mag)
+                // neg_scale is > 0, -value is in (0, 1), so exp_arg is <=0
+                if (exp_arg <= -max_exp_arg_abs)
                     return value;
 
                 return value + quick_expf(exp_arg) / params->asymmetric_softclip.neg_scale;
@@ -298,9 +295,14 @@ namespace lsp
                     return (params->continuous_a_law_compression.compression * value) * params->continuous_a_law_compression.scale;
                 }
 
+                // compression is > 0, so this is >= 0
                 float log_arg = params->continuous_a_law_compression.compression * magv;
-                if (log_arg <= min_log_arg)
-                    return value;
+                // The check below is commented out because it is redundant: the if above takes care of it.
+                // This because compression_reciprocal is much bigger than min_log_arg * compression_reciprocal.
+                // The check above is pretty much just checking whether magv <= min_log_arg * compression_reciprocal (due to min_log_arg << 1),
+                // Which will never be true if we make it here.
+                // if (log_arg <= min_log_arg)
+                //    return value;
 
                 return quick_signf(value) * (1.0f + quick_logf(log_arg)) * params->continuous_a_law_compression.scale;
             }
@@ -329,10 +331,10 @@ namespace lsp
 
                 float exp_arg = -1.0f + magv * params->continuous_a_law_expansion.radius_reciprocal;
 
-                if (exp_arg >= max_exp_mag)
+                if (exp_arg >= max_exp_arg_abs)
                     return 1.0f;
 
-                if (exp_arg <= -max_exp_mag)
+                if (exp_arg <= -max_exp_arg_abs)
                     return -1.0f;
 
                 float power = quick_expf(exp_arg);
@@ -372,10 +374,10 @@ namespace lsp
                 // We need to compute (1 - μ)^|value|. We convert to base e so that we can use quick_expf.
                 // This is always > 1 - No need for checks.
                 float log_arg = 1.0f + params->continuous_mu_law_expansion.expansion;
-                // This will never be huge because |value| < 1 and the paramters are limited. No need for checks.
+                // This will never be huge because |value| < 1 and the parameters are limited. No need for checks.
                 float exp_arg = fabsf(value) * quick_logf(log_arg);
                 float power = quick_expf(exp_arg);
-                return quick_signf(value) * (power- 1.0f) * params->continuous_mu_law_expansion.expansion_reciprocal;
+                return quick_signf(value) * (power - 1.0f) * params->continuous_mu_law_expansion.expansion_reciprocal;
             }
 
             LSP_DSP_UNITS_PUBLIC
