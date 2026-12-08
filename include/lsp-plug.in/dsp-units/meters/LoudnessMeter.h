@@ -89,6 +89,8 @@ namespace lsp
                 channel_t              *vChannels;      // List of channels
 
                 float                  *vBuffer;        // Temporary buffer for processing
+                float                 **vBufs;          // List of pointers to buffers
+                float                  *vGains;         // List of pointers to gains
 
                 float                   fPeriod;        // Measuring period
                 float                   fMaxPeriod;     // Maximum measuring period
@@ -109,7 +111,7 @@ namespace lsp
 
             protected:
                 void                    refresh_rms();
-                size_t                  process_channels(float *out, size_t offset, size_t samples);
+                void                    process_channels(float *out, size_t offset, size_t samples);
                 static float            sum_chunks(float *chunks, const float *data, size_t first, size_t last);
 
             public:

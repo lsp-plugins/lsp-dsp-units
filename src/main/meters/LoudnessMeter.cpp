@@ -49,6 +49,8 @@ namespace lsp
         {
             vChannels           = NULL;
             vBuffer             = NULL;
+            vBufs               = NULL;
+            vGains              = NULL;
 
             fPeriod             = 0.0f;
             fMaxPeriod          = 0.0f;
@@ -83,6 +85,8 @@ namespace lsp
                 pData               = NULL;
                 vChannels           = NULL;
                 vBuffer             = NULL;
+                vBufs               = NULL;
+                vGains              = NULL;
             }
 
             if (pVarData != NULL)
@@ -99,9 +103,13 @@ namespace lsp
             // Allocate data
             const size_t szof_channels  = align_size(channels * sizeof(channel_t), DEFAULT_ALIGN);
             const size_t szof_buffer    = align_size(sizeof(float) * BUFFER_SIZE, DEFAULT_ALIGN);
+            const size_t szof_vbufs     = align_size(sizeof(float *) * channels, DEFAULT_ALIGN);
+            const size_t szof_vgains    = align_size(sizeof(float) * channels, DEFAULT_ALIGN);
             const size_t to_alloc       =
                 szof_channels +
                 szof_buffer +
+                szof_vbufs +
+                szof_vgains +
                 channels * szof_buffer;
 
             uint8_t *ptr            = alloc_aligned<uint8_t>(pData, to_alloc, DEFAULT_ALIGN);
@@ -166,6 +174,9 @@ namespace lsp
                 if (!c->sFilter.init(&c->sBank))
                     return STATUS_NO_MEM;
             }
+
+            vBufs                   = advance_ptr_bytes<float *>(ptr, szof_vbufs);
+            vGains                  = advance_ptr_bytes<float>(ptr, szof_vgains);
 
             // Initialize settings
             fPeriod                 = lsp_min(max_period, dspu::bs::LUFS_MEASURE_PERIOD_MS);  // BS.1770-5: RMS measurement period
@@ -494,7 +505,7 @@ namespace lsp
             nMSRefresh          = lsp_max(MIN_MSQR_RATE, period >> 2);
         }
 
-        size_t LoudnessMeter::process_channels(float * out, size_t offset, size_t samples)
+        void LoudnessMeter::process_channels(float * out, size_t offset, size_t samples)
         {
             const size_t dsize  = nDataSize;
             const size_t mask   = dsize - 1;
@@ -558,13 +569,15 @@ namespace lsp
                 }
 
                 // Add mean square values to the loudness estimation buffer
-                if (mixed++ > 0)
-                    dsp::fmadd_k3(out, vms, c->fWeight, samples);
-                else
-                    dsp::mul_k3(out, vms, c->fWeight, samples);
+                vBufs[mixed]        = vms;
+                vGains[mixed]       = c->fWeight;
+                ++mixed;
             }
 
-            return mixed;
+            // Mix all gains together and convert to mean squares
+            dsp::mix_copyn(out, vBufs, vGains, mixed, samples);
+            if (mixed > 0)
+                dsp::ssqrt1(out, samples);
         }
 
         void LoudnessMeter::process(float *out, size_t count)
@@ -578,14 +591,8 @@ namespace lsp
                 // Apply data
                 float * const dst   = (out != NULL) ? &out[offset] : vBuffer;
                 const size_t to_do  = lsp_min(count - offset, nMSRefresh, BUFFER_SIZE);
-                const size_t mixed  = process_channels(dst, offset, to_do);
 
-                // Now we have the mean squares computed for each channel, weighted,
-                // summed and stored into vBuffer. Convert them into gain values
-                if (mixed == 0)
-                    dsp::fill_zero(dst, to_do);
-                else
-                    dsp::ssqrt1(dst, to_do);
+                process_channels(dst, offset, to_do);
 
                 // Remember last measured loudness
                 fLoudness           = dst[to_do - 1];
@@ -633,14 +640,8 @@ namespace lsp
                 // Apply data
                 float * const dst   = (out != NULL) ? &out[offset] : vBuffer;
                 const size_t to_do  = lsp_min(count - offset, nMSRefresh, BUFFER_SIZE);
-                size_t mixed        = process_channels(dst, offset, to_do);
 
-                // Now we have the mean squares computed for each channel, weighted,
-                // summed and stored into vBuffer. Convert them into gain values
-                if (mixed == 0)
-                    dsp::fill_zero(dst, to_do);
-                else
-                    dsp::ssqrt1(dst, to_do);
+                process_channels(dst, offset, to_do);
 
                 // Remember last measured loudness
                 fLoudness           = dst[to_do - 1];
@@ -717,6 +718,8 @@ namespace lsp
             v->end_array();
 
             v->write("vBuffer", vBuffer);
+            v->write("vBufs", vBufs);
+            v->write("vGains", vGains);
 
             v->write("fPeriod", fPeriod);
             v->write("fMaxPeriod", fMaxPeriod);
