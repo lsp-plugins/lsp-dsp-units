@@ -228,27 +228,30 @@ namespace lsp
                 env         = out;
 
             // Calculate envelope of compressor
-            float e         = fEnvelope;
-            float peak      = fPeak;
-            uint32_t hold   = nHoldCounter;
+            float e             = fEnvelope;
+            float peak          = fPeak;
+            uint32_t hold       = nHoldCounter;
+            const float r_th    = fReleaseThresh;
+            const float t_att   = fTauAttack;
+            const float t_rel   = fTauRelease;
 
             for (size_t i=0; i<samples; ++i)
             {
-                float s         = in[i];
-                float d         = s - e;
+                const float s   = in[i];
+                const float d   = s - e;
                 if (d < 0.0f)
                 {
                     if (hold > 0)
                         --hold;
                     else
                     {
-                        e              += ((e > fReleaseThresh) ? fTauRelease : fTauAttack) * d;
+                        e              += ((e > r_th) ? t_rel : t_att) * d;
                         peak            = e;
                     }
                 }
                 else
                 {
-                    e              += fTauAttack * d;
+                    e              += t_att * d;
                     if (e >= peak)
                     {
                         peak            = e;
