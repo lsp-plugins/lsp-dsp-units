@@ -17,6 +17,7 @@
 * Added filer memory cleanup on sample rate change.
 * Optimizations of dspu::AutoGain module.
 * Updated build scripts.
+* Updated module versions in dependencies.
 
 === 1.0.39 ===
 * Added support of envelope generation for frequencies related to FFT transform.
