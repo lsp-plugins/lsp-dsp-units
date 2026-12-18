@@ -2,6 +2,9 @@
 * RECENT CHANGES
 *******************************************************************************
 
+=== 1.0.41 ===
+
+
 === 1.0.40 ===
 * Small optimization of dynamic processing units to avoid extra memory copies.
 * Slight optimizations of the LoudnessMeter tool.
