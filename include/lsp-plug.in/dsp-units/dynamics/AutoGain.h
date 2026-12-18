@@ -1,6 +1,6 @@
 /*
- * Copyright (C) 2023 Linux Studio Plugins Project <https://lsp-plug.in/>
- *           (C) 2023 Vladimir Sadovnikov <sadko4u@gmail.com>
+ * Copyright (C) 2026 Linux Studio Plugins Project <https://lsp-plug.in/>
+ *           (C) 2026 Vladimir Sadovnikov <sadko4u@gmail.com>
  *
  * This file is part of lsp-dsp-units
  * Created on: 19 сент. 2023 г.
@@ -67,8 +67,8 @@ namespace lsp
                 };
 
             protected:
-                size_t          nSampleRate;    // Current sample rate
-                size_t          nFlags;         // Different flags
+                uint32_t        nSampleRate;    // Current sample rate
+                uint32_t        nFlags;         // Different flags
 
                 timing_t        sShort;         // Stort timings
                 timing_t        sLong;          // Long timings
@@ -83,7 +83,6 @@ namespace lsp
             protected:
                 static void             init_compressor(compressor_t &c);
                 static void             calc_compressor(compressor_t &c, float x1, float x2, float y2);
-                static inline float     eval_curve(const compressor_t &c, float x);
                 static inline float     eval_gain(const compressor_t &c, float x);
 
                 static void             dump(const char *id, const timing_t *t, IStateDumper *v);
@@ -91,8 +90,7 @@ namespace lsp
 
             protected:
                 void                    set_timing(float *ptr, float value);
-                float                   process_sample(float sl, float ss, float le);
-                float                   apply_gain_limiting(float gain);
+                inline float            apply_gain_limiting(float gain);
 
             public:
                 explicit AutoGain();
@@ -294,6 +292,15 @@ namespace lsp
                  * @param count number of samples to process
                  */
                 void            process(float *vca, const float *llong, const float *lshort, float lexp, size_t count);
+
+                /**
+                 * Process signal sample
+                 * @param llong the long-period loudness
+                 * @param lshort the short-period loudness
+                 * @param lexp the expected (desired) loudness level
+                 * @return gain adjustment value
+                 */
+                float           process(float llong, float lshort, float lexp);
 
                 /**
                  * Dump the state

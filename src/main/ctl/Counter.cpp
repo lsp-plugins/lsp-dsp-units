@@ -1,6 +1,6 @@
 /*
- * Copyright (C) 2020 Linux Studio Plugins Project <https://lsp-plug.in/>
- *           (C) 2020 Vladimir Sadovnikov <sadko4u@gmail.com>
+ * Copyright (C) 2026 Linux Studio Plugins Project <https://lsp-plug.in/>
+ *           (C) 2026 Vladimir Sadovnikov <sadko4u@gmail.com>
  *
  * This file is part of lsp-dsp-units
  * Created on: 27 нояб. 2018 г.
@@ -84,9 +84,16 @@ namespace lsp
 
         bool Counter::commit()
         {
-            bool res        = nFlags & F_FIRED;
+            const bool res  = nFlags & F_FIRED;
             nFlags         &= ~F_FIRED;
             return res;
+        }
+
+        bool Counter::fire()
+        {
+            const bool res  = nFlags & F_FIRED;
+            nFlags         |= F_FIRED;
+            return !res;
         }
 
         bool Counter::reset()

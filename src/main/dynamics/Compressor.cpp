@@ -1,6 +1,6 @@
 /*
- * Copyright (C) 2024 Linux Studio Plugins Project <https://lsp-plug.in/>
- *           (C) 2024 Vladimir Sadovnikov <sadko4u@gmail.com>
+ * Copyright (C) 2026 Linux Studio Plugins Project <https://lsp-plug.in/>
+ *           (C) 2026 Vladimir Sadovnikov <sadko4u@gmail.com>
  *
  * This file is part of lsp-dsp-units
  * Created on: 16 сент. 2016 г.
@@ -223,28 +223,35 @@ namespace lsp
         {
             update_settings();
 
+            // Use output buffer to write the env value if env is not specified
+            if (env == NULL)
+                env         = out;
+
             // Calculate envelope of compressor
-            float e         = fEnvelope;
-            float peak      = fPeak;
-            uint32_t hold   = nHoldCounter;
+            float e             = fEnvelope;
+            float peak          = fPeak;
+            uint32_t hold       = nHoldCounter;
+            const float r_th    = fReleaseThresh;
+            const float t_att   = fTauAttack;
+            const float t_rel   = fTauRelease;
 
             for (size_t i=0; i<samples; ++i)
             {
-                float s         = in[i];
-                float d         = s - e;
+                const float s   = in[i];
+                const float d   = s - e;
                 if (d < 0.0f)
                 {
                     if (hold > 0)
                         --hold;
                     else
                     {
-                        e              += ((e > fReleaseThresh) ? fTauRelease : fTauAttack) * d;
+                        e              += ((e > r_th) ? t_rel : t_att) * d;
                         peak            = e;
                     }
                 }
                 else
                 {
-                    e              += fTauAttack * d;
+                    e              += t_att * d;
                     if (e >= peak)
                     {
                         peak            = e;
@@ -252,18 +259,14 @@ namespace lsp
                     }
                 }
 
-                out[i]          = e;
+                env[i]          = e;
             }
             fEnvelope       = e;
             fPeak           = peak;
             nHoldCounter    = hold;
 
-            // Copy envelope to array if specified
-            if (env != NULL)
-                dsp::copy(env, out, samples);
-
             // Now calculate compressor's curve
-            dsp::compressor_x2_gain(out, out, &sComp, samples);
+            dsp::compressor_x2_gain(out, env, &sComp, samples);
         }
 
         float Compressor::process(float *env, float s)

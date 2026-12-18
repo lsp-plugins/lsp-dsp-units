@@ -2,6 +2,23 @@
 * RECENT CHANGES
 *******************************************************************************
 
+=== 1.0.40 ===
+* Small optimization of dynamic processing units to avoid extra memory copies.
+* Slight optimizations of the LoudnessMeter tool.
+* Optimized LoudnessMeter by using dsp::moving_mean_sqr function.
+* Significantrly improved CPU consumption by the dspu::LoudnessMeter module for
+  long time periods.
+* Small optimizations of Sidechain module by using dsp::moving_pavg and
+  dsp::moving_rms functions.
+* Added bind_buffer method to the dspu::Crossover module to optimize memory
+  copies for that plugins that just need the raw frequency band output.
+* Small optimizations of the spectral splitter module to avoid extra memory
+  copies.
+* Added filer memory cleanup on sample rate change.
+* Optimizations of dspu::AutoGain module.
+* Updated build scripts.
+* Updated module versions in dependencies.
+
 === 1.0.39 ===
 * Added support of envelope generation for frequencies related to FFT transform.
 * Now dspu::Equalizer can use dspu::Convolver for zero-latency convolution of

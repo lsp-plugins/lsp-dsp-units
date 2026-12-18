@@ -1,6 +1,6 @@
 /*
- * Copyright (C) 2025 Linux Studio Plugins Project <https://lsp-plug.in/>
- *           (C) 2025 Vladimir Sadovnikov <sadko4u@gmail.com>
+ * Copyright (C) 2026 Linux Studio Plugins Project <https://lsp-plug.in/>
+ *           (C) 2026 Vladimir Sadovnikov <sadko4u@gmail.com>
  *
  * This file is part of lsp-dsp-units
  * Created on: 27 нояб. 2018 г.
@@ -112,6 +112,12 @@ namespace lsp
                 inline bool fired() const { return nFlags & F_FIRED; }
 
                 /**
+                 * Force counter to turn into fired state
+                 * @return true if counter state has changed from non-fired to fired
+                 */
+                bool fire();
+
+                /**
                  * Get number of samples pending for processing
                  * @return number of samples pending for processing
                  */
@@ -140,7 +146,8 @@ namespace lsp
                  * Prefer frequency over initial value when
                  * changing sample rate
                  */
-                inline void preserve_frequency() {
+                inline void preserve_frequency()
+                {
                     nFlags &= ~F_INITIAL;
                 }
 
@@ -148,7 +155,8 @@ namespace lsp
                  * Prefer initial value over frequency when
                  * changing sample rate
                  */
-                inline void preserve_initial_value() {
+                inline void preserve_initial_value()
+                {
                     nFlags |= F_INITIAL;
                 }
 

@@ -72,7 +72,8 @@ namespace lsp
 
                     const float        *vIn;            // The input buffer
                     float              *vOut;           // Output gain buffer
-                    float              *vData;          // Ring Buffer for measuring mean square
+                    float              *vData;          // Ring Buffer, contains weighed samples for measuring mean square
+                    float              *vChunks;        // Pre-computed square sums of vData split by chunks
                     float              *vMS;            // Temporary buffer for measured mean square
 
                     float               fMS;            // Current Mean square value
@@ -88,19 +89,21 @@ namespace lsp
                 channel_t              *vChannels;      // List of channels
 
                 float                  *vBuffer;        // Temporary buffer for processing
+                float                 **vBufs;          // List of pointers to buffers
+                float                  *vGains;         // List of pointers to gains
 
                 float                   fPeriod;        // Measuring period
                 float                   fMaxPeriod;     // Maximum measuring period
                 float                   fAvgCoeff;      // Averaging coefficient
                 float                   fLoudness;      // Currently measured loudness value
 
-                size_t                  nSampleRate;    // Sample rate
-                size_t                  nPeriod;        // Measuring period
-                size_t                  nMSRefresh;     // RMS refresh counter
-                size_t                  nChannels;      // Number of channels
-                size_t                  nFlags;         // Update flags
-                size_t                  nDataHead;      // Position in the data buffer
-                size_t                  nDataSize;      // Size of data buffer
+                uint32_t                nSampleRate;    // Sample rate
+                uint32_t                nPeriod;        // Measuring period
+                uint32_t                nMSRefresh;     // RMS refresh counter
+                uint32_t                nChannels;      // Number of channels
+                uint32_t                nFlags;         // Update flags
+                uint32_t                nDataHead;      // Position in the data buffer
+                uint32_t                nDataSize;      // Size of data buffer
                 bs::weighting_t         enWeight;       // Weighting function
 
                 uint8_t                *pData;          // Unaligned data
@@ -108,7 +111,8 @@ namespace lsp
 
             protected:
                 void                    refresh_rms();
-                size_t                  process_channels(size_t offset, size_t samples);
+                void                    process_channels(float *out, size_t offset, size_t samples);
+                static float            sum_chunks(float *chunks, const float *data, size_t first, size_t last);
 
             public:
                 explicit LoudnessMeter();
@@ -244,14 +248,16 @@ namespace lsp
 
                 /**
                  * Process signal from channels and form the gain control signal
-                 * @param out buffer to store the overall loudness (optional, may be BULL)
+                 * @param out buffer to store the overall loudness (optional, may be BULL),
+                 *            buffer is used for intermediate data processing if defined
                  * @param count number of samples to process
                  */
                 void            process(float *out, size_t count);
 
                 /**
                  * Process signal from channels and form the gain control signal
-                 * @param out buffer to store the overall loudness (optional)
+                 * @param out buffer to store the overall loudness (optional),
+                 *            buffer is used for intermediate data processing if defined
                  * @param count number of samples to process
                  * @param gain output gain correction
                  */

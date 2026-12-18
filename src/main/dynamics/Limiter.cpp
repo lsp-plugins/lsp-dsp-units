@@ -608,83 +608,165 @@ namespace lsp
 
         void Limiter::apply_sat_patch(sat_t *sat, float *dst, float amp)
         {
-            ssize_t t = 0;
+            int32_t t = 0;
 
             // Attack part
-            while (t < sat->nAttack)
+            const int32_t attack    = sat->nAttack;
+            const int32_t plane     = sat->nPlane;
+            const int32_t release   = sat->nRelease;
+
+            if (t < attack)
             {
-                float x     = t++;
-                *(dst++)   *= 1.0f - amp * (((sat->vAttack[0]*x + sat->vAttack[1])*x + sat->vAttack[2])*x + sat->vAttack[3]);
+                const float a0  = sat->vAttack[0];
+                const float a1  = sat->vAttack[1];
+                const float a2  = sat->vAttack[2];
+                const float a3  = sat->vAttack[3];
+
+                do
+                {
+                    const float x   = t++;
+                    *(dst++)       *= 1.0f - amp * (((a0*x + a1)*x + a2)*x + a3);
+                }
+                while (t < attack);
             }
 
             // Peak part
-            while (t < sat->nPlane)
+            if (t < plane)
             {
-                *(dst++)   *= 1.0f - amp;
-                t++;
+                const size_t n  = plane - t;
+                dsp::mul_k2(dst, 1.0f - amp, n);
+                dst            += n;
+                t              += n;
             }
 
             // Release part
-            while (t < sat->nRelease)
+            if (t < release)
             {
-                float x     = t++;
-                *(dst++)   *= 1.0f - amp * (((sat->vRelease[0]*x + sat->vRelease[1])*x + sat->vRelease[2])*x + sat->vRelease[3]);
+                const float r0  = sat->vRelease[0];
+                const float r1  = sat->vRelease[1];
+                const float r2  = sat->vRelease[2];
+                const float r3  = sat->vRelease[3];
+
+                do
+                {
+                    const float x     = t++;
+                    *(dst++)   *= 1.0f - amp * (((r0*x + r1)*x + r2)*x + r3);
+                } while (t < release);
             }
         }
 
         void Limiter::apply_exp_patch(exp_t *exp, float *dst, float amp)
         {
-            ssize_t t = 0;
+            int32_t t = 0;
+            const int32_t attack    = exp->nAttack;
+            const int32_t plane     = exp->nPlane;
+            const int32_t release   = exp->nRelease;
 
             // Attack part
-            while (t < exp->nAttack)
-                *(dst++)   *= 1.0f - amp * (exp->vAttack[0] + exp->vAttack[1] * expf(exp->vAttack[2] * (t++)));
+            if (t < attack)
+            {
+                const float a0  = exp->vAttack[0];
+                const float a1  = exp->vAttack[1];
+                const float a2  = exp->vAttack[2];
+
+                do
+                {
+                    const float x   = t++;
+                    *(dst++)       *= 1.0f - amp * (a0 + a1 * expf(a2 * x));
+                } while (t < attack);
+            }
 
             // Peak part
-            while (t < exp->nPlane)
+            if (t < plane)
             {
-                *(dst++)   *= 1.0f - amp;
-                t++;
+                const size_t n  = plane - t;
+                dsp::mul_k2(dst, 1.0f - amp, n);
+                dst            += n;
+                t              += n;
             }
 
             // Release part
-            while (t < exp->nRelease)
-                *(dst++)   *= 1.0f - amp * (exp->vRelease[0] + exp->vRelease[1] * expf(exp->vRelease[2] * (t++)));
+            if (t < release)
+            {
+                const float r0  = exp->vRelease[0];
+                const float r1  = exp->vRelease[1];
+                const float r2  = exp->vRelease[2];
+
+                do
+                {
+                    const float x   = t++;
+                    *(dst++)       *= 1.0f - amp * (r0 + r1 * expf(r2 * x));
+                } while (t < release);
+            }
         }
 
         void Limiter::apply_line_patch(line_t *line, float *dst, float amp)
         {
-            ssize_t t = 0;
+            int32_t t = 0;
+            const int32_t attack    = line->nAttack;
+            const int32_t plane     = line->nPlane;
+            const int32_t release   = line->nRelease;
 
             // Attack part
-            while (t < line->nAttack)
-                *(dst++)   *= 1.0f - amp * (line->vAttack[0] * (t++) + line->vAttack[1]);
+            if (t < attack)
+            {
+                const float a0  = line->vAttack[0];
+                const float a1  = line->vAttack[1];
+
+                do
+                {
+                    const float x   = t++;
+                    *(dst++)       *= 1.0f - amp * (a0 * x + a1);
+                } while (t < attack);
+            }
 
             // Peak part
-            while (t < line->nPlane)
+            if (t < plane)
             {
-                *(dst++)   *= 1.0f - amp;
-                t++;
+                const size_t n  = plane - t;
+                dsp::mul_k2(dst, 1.0f - amp, n);
+                dst            += n;
+                t              += n;
             }
 
             // Release part
-            while (t < line->nRelease)
-                *(dst++)   *= 1.0f - amp * (line->vRelease[0] * (t++) + line->vRelease[1]);
+            if (t < release)
+            {
+                const float r0  = line->vRelease[0];
+                const float r1  = line->vRelease[1];
+
+                do
+                {
+                    const float x   = t++;
+                    *(dst++)       *= 1.0f - amp * (r0 * x + r1);
+                } while (t < release);
+            }
         }
 
         void Limiter::process_alr(float *gbuf, const float *sc, size_t samples)
         {
-            float e = sALR.fEnvelope;
+            const float ke  = sALR.fKE;
+            const float ks  = sALR.fKS;
+            const float gain= sALR.fGain;
+            const float att = sALR.fTauAttack;
+            const float rel = sALR.fTauRelease;
+            const float h0  = sALR.vHermite[0];
+            const float h1  = sALR.vHermite[1];
+            const float h2  = sALR.vHermite[2];
+
+            float e         = sALR.fEnvelope;
 
             for (size_t i=0; i<samples; ++i)
             {
-                float s     = sc[i];
-                e          += (s > e) ? sALR.fTauAttack * (s - e) : sALR.fTauRelease * (s - e);
+                float s         = sc[i];
+                const float d   = s - e;
+                const float tau = (d > 0.0f) ? att : rel;
+                e              += tau * d;
 
-                if (e >= sALR.fKE)
-                    gbuf[i]    *= sALR.fGain / e;
-                else if (e > sALR.fKS)
-                    gbuf[i]    *= sALR.vHermite[0]*e + sALR.vHermite[1] + sALR.vHermite[2] / e;
+                if (e >= ke)
+                    gbuf[i]    *= gain / e;
+                else if (e > ks)
+                    gbuf[i]    *= h0*e + h1 + h2 / e;
 //                else
 //                    gbuf[i]    *= 1.0f;
             }
